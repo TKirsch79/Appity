@@ -1,0 +1,561 @@
+import React, { useMemo, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, XAxis, YAxis, Bar, CartesianGrid } from "recharts";
+import { Plus, Receipt, HeartPulse, Car, GraduationCap, PiggyBank, FileSpreadsheet, Search } from "lucide-react";
+
+const CATEGORIES = {
+  Business: ["Office Supplies", "Travel", "Meals", "Training/Education", "Other"],
+  Medical: ["Doctor", "Dental", "Pharmacy", "Vision", "Other"],
+  Education: ["Tuition", "Books & Supplies", "Testing", "Other"],
+  Charity: ["Cash Donation", "Goods Donation", "Other"],
+  Vehicle: ["Mileage", "Fuel", "Maintenance", "Parking/Tolls"],
+  Family: ["Childcare", "Activities", "Other"],
+  Home: ["Mortgage Interest", "Property Taxes", "Repairs", "Other"],
+  Other: ["Miscellaneous"],
+};
+
+const initialExpenses = [
+  { id: 1, date: "2026-01-13", category: "Medical", subcategory: "Dental", description: "Dental visit", amountEUR: 250, rate: 1.08, method: "Visa", type: "Personal", deductible: true, receipt: true, notes: "FEP", budgetBucket: "Medical", taxTag: "Likely deductible if unreimbursed", docStatus: "Complete" },
+  { id: 2, date: "2026-02-24", category: "Education", subcategory: "Books & Supplies", description: "School supplies", amountEUR: 80, rate: 1.07, method: "Mastercard", type: "Personal", deductible: true, receipt: false, notes: "Estimate", budgetBucket: "Education", taxTag: "Potentially eligible", docStatus: "Estimate only" },
+  { id: 3, date: "2026-03-10", category: "Vehicle", subcategory: "Mileage", description: "Medical travel", amountEUR: 0, rate: 1, method: "N/A", type: "Personal", deductible: true, receipt: false, notes: "Use mileage tab", budgetBucket: "Medical Travel", taxTag: "Track separately", docStatus: "Mileage log needed" },
+  { id: 4, date: "2026-03-22", category: "Business", subcategory: "Travel", description: "Work trip lodging", amountEUR: 190, rate: 1.09, method: "Amex", type: "Business", deductible: true, receipt: true, notes: "Conference", budgetBucket: "Business Travel", taxTag: "Likely deductible", docStatus: "Complete" },
+];
+
+const initialBudgets = [
+  { id: 1, category: "Medical", monthly: 400, annual: 4800 },
+  { id: 2, category: "Education", monthly: 150, annual: 1800 },
+  { id: 3, category: "Business", monthly: 300, annual: 3600 },
+  { id: 4, category: "Vehicle", monthly: 120, annual: 1440 },
+  { id: 5, category: "Charity", monthly: 100, annual: 1200 },
+  { id: 6, category: "Family", monthly: 250, annual: 3000 },
+];
+
+const initialReceipts = [
+  { id: 1, date: "2026-01-13", merchant: "Dental Clinic", amountEUR: 250, matchedExpense: "Dental visit", status: "Matched", fileType: "PDF" },
+  { id: 2, date: "2026-02-24", merchant: "School Supply Store", amountEUR: 80, matchedExpense: "School supplies", status: "Needs verification", fileType: "Image" },
+  { id: 3, date: "2026-03-22", merchant: "Hotel", amountEUR: 190, matchedExpense: "Work trip lodging", status: "Matched", fileType: "PDF" },
+];
+
+const taxRules = [
+  { category: "Medical", guidance: "Generally track unreimbursed medical costs and keep receipts, provider info, and date of service.", codeRef: "IRS Pub. 502" },
+  { category: "Education", guidance: "Track tuition and required books separately from estimates and nonqualified expenses.", codeRef: "IRS Pub. 970" },
+  { category: "Business", guidance: "Keep business purpose, dates, receipts, and attendee notes where relevant.", codeRef: "Schedule C / business records" },
+  { category: "Charity", guidance: "Use written acknowledgments for larger donations and maintain a reliable written record.", codeRef: "IRS charitable contribution rules" },
+  { category: "Vehicle", guidance: "Track mileage logs contemporaneously with date, purpose, and distance.", codeRef: "IRS standard mileage rules" },
+];
+
+const initialClaims = [
+  { id: 1, dos: "2026-01-13", provider: "Dental Clinic", insurance: "FEP", description: "Cleaning and exam", eur: 250, rate: 1.08, reimbursed: 110, status: "Partial" },
+  { id: 2, dos: "2026-02-10", provider: "Pediatrician", insurance: "CHAMPVA", description: "Office visit", eur: 120, rate: 1.07, reimbursed: 0, status: "Submitted" },
+];
+
+const initialMileage = [
+  { id: 1, date: "2026-03-10", from: "Vicenza", to: "Clinic", purpose: "Medical", miles: 18, rate: 0.21 },
+  { id: 2, date: "2026-03-15", from: "Home", to: "Office supply store", purpose: "Business", miles: 12, rate: 0.67 },
+];
+
+function usd(eur, rate) {
+  return Number((Number(eur || 0) * Number(rate || 1)).toFixed(2));
+}
+
+function currency(n) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n || 0));
+}
+
+function monthLabel(date) {
+  const d = new Date(date);
+  return d.toLocaleString("en-US", { month: "short" });
+}
+
+export default function FamilyFinanceTaxMedicalApp() {
+  const [expenses, setExpenses] = useState(initialExpenses);
+  const [claims, setClaims] = useState(initialClaims);
+  const [mileage, setMileage] = useState(initialMileage);
+  const [budgets] = useState(initialBudgets);
+  const [receipts] = useState(initialReceipts);
+  const [search, setSearch] = useState("");
+  const [expenseForm, setExpenseForm] = useState({
+    date: "",
+    category: "Medical",
+    subcategory: "Dental",
+    description: "",
+    amountEUR: "",
+    rate: "1.08",
+    method: "",
+    type: "Personal",
+    deductible: "Yes",
+    receipt: "Yes",
+    notes: "",
+  });
+
+  const filteredExpenses = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    if (!q) return expenses;
+    return expenses.filter((e) =>
+      [e.description, e.category, e.subcategory, e.notes, e.date].join(" ").toLowerCase().includes(q)
+    );
+  }, [expenses, search]);
+
+  const expenseTotals = useMemo(() => {
+    const totals = {};
+    expenses.forEach((e) => {
+      const value = usd(e.amountEUR, e.rate);
+      totals[e.category] = (totals[e.category] || 0) + value;
+    });
+    return Object.entries(totals).map(([name, value]) => ({ name, value: Number(value.toFixed(2)) }));
+  }, [expenses]);
+
+  const monthlyTotals = useMemo(() => {
+    const map = {};
+    expenses.forEach((e) => {
+      const key = monthLabel(e.date);
+      map[key] = (map[key] || 0) + usd(e.amountEUR, e.rate);
+    });
+    return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+      .map((m) => ({ month: m, total: Number((map[m] || 0).toFixed(2)) }));
+  }, [expenses]);
+
+  const totalExpenses = useMemo(() => expenses.reduce((sum, e) => sum + usd(e.amountEUR, e.rate), 0), [expenses]);
+  const deductibleExpenses = useMemo(() => expenses.filter((e) => e.deductible).reduce((sum, e) => sum + usd(e.amountEUR, e.rate), 0), [expenses]);
+  const totalClaims = useMemo(() => claims.reduce((sum, c) => sum + usd(c.eur, c.rate), 0), [claims]);
+  const reimbursedClaims = useMemo(() => claims.reduce((sum, c) => sum + Number(c.reimbursed || 0), 0), [claims]);
+  const mileageDeduction = useMemo(() => mileage.reduce((sum, m) => sum + Number(m.miles || 0) * Number(m.rate || 0), 0), [mileage]);
+  const budgetProgress = useMemo(() => budgets.map((b) => {
+    const spent = expenses.filter((e) => e.category === b.category).reduce((sum, e) => sum + usd(e.amountEUR, e.rate), 0);
+    return { ...b, spent: Number(spent.toFixed(2)), pct: b.annual ? Math.min(100, Math.round((spent / b.annual) * 100)) : 0 };
+  }), [budgets, expenses]);
+  const taxReadiness = useMemo(() => {
+    const complete = expenses.filter((e) => e.receipt && e.docStatus !== "Estimate only").length;
+    return expenses.length ? Math.round((complete / expenses.length) * 100) : 0;
+  }, [expenses]);
+  const receiptCoverage = useMemo(() => {
+    if (!expenses.length) return 0;
+    return Math.round((expenses.filter((e) => e.receipt).length / expenses.length) * 100);
+  }, [expenses]);
+
+  const addExpense = () => {
+    const next = {
+      id: Date.now(),
+      date: expenseForm.date,
+      category: expenseForm.category,
+      subcategory: expenseForm.subcategory,
+      description: expenseForm.description,
+      amountEUR: Number(expenseForm.amountEUR || 0),
+      rate: Number(expenseForm.rate || 1),
+      method: expenseForm.method,
+      type: expenseForm.type,
+      deductible: expenseForm.deductible === "Yes",
+      receipt: expenseForm.receipt === "Yes",
+      notes: expenseForm.notes,
+    };
+    setExpenses([next, ...expenses]);
+    setExpenseForm({
+      date: "",
+      category: "Medical",
+      subcategory: "Dental",
+      description: "",
+      amountEUR: "",
+      rate: "1.08",
+      method: "",
+      type: "Personal",
+      deductible: "Yes",
+      receipt: "Yes",
+      notes: "",
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 md:p-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Family Finance, Tax & Claims Manager</h1>
+            <p className="text-slate-600">One place for expenses, tax write-offs, medical claims, mileage, education costs, and planning.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="relative w-full md:w-80">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+              <Input className="pl-9" placeholder="Search expenses, notes, dates..." value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button className="rounded-2xl shadow-sm"><Plus className="mr-2 h-4 w-4" />Add Expense</Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl rounded-2xl">
+                <DialogHeader>
+                  <DialogTitle>Add Expense</DialogTitle>
+                </DialogHeader>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <Label>Date</Label>
+                    <Input type="date" value={expenseForm.date} onChange={(e) => setExpenseForm({ ...expenseForm, date: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Category</Label>
+                    <Select value={expenseForm.category} onValueChange={(v) => setExpenseForm({ ...expenseForm, category: v, subcategory: CATEGORIES[v][0] })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {Object.keys(CATEGORIES).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Subcategory</Label>
+                    <Select value={expenseForm.subcategory} onValueChange={(v) => setExpenseForm({ ...expenseForm, subcategory: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {CATEGORIES[expenseForm.category].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Amount (EUR)</Label>
+                    <Input value={expenseForm.amountEUR} onChange={(e) => setExpenseForm({ ...expenseForm, amountEUR: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Exchange Rate</Label>
+                    <Input value={expenseForm.rate} onChange={(e) => setExpenseForm({ ...expenseForm, rate: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Payment Method</Label>
+                    <Input value={expenseForm.method} onChange={(e) => setExpenseForm({ ...expenseForm, method: e.target.value })} />
+                  </div>
+                  <div className="md:col-span-2">
+                    <Label>Description</Label>
+                    <Input value={expenseForm.description} onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Business or Personal</Label>
+                    <Select value={expenseForm.type} onValueChange={(v) => setExpenseForm({ ...expenseForm, type: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Business">Business</SelectItem>
+                        <SelectItem value="Personal">Personal</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Tax Deductible</Label>
+                    <Select value={expenseForm.deductible} onValueChange={(v) => setExpenseForm({ ...expenseForm, deductible: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Yes">Yes</SelectItem>
+                        <SelectItem value="No">No</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Receipt Saved</Label>
+                    <Select value={expenseForm.receipt} onValueChange={(v) => setExpenseForm({ ...expenseForm, receipt: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Yes">Yes</SelectItem>
+                        <SelectItem value="No">No</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Label>Notes</Label>
+                    <Textarea value={expenseForm.notes} onChange={(e) => setExpenseForm({ ...expenseForm, notes: e.target.value })} />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button onClick={addExpense}>Save Expense</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {[
+            { title: "Total Expenses", value: currency(totalExpenses), icon: Receipt },
+            { title: "Potential Write-Offs", value: currency(deductibleExpenses), icon: FileSpreadsheet },
+            { title: "Medical Claims Tracked", value: currency(totalClaims), icon: HeartPulse },
+            { title: "Mileage Deduction", value: currency(mileageDeduction), icon: Car },
+          ].map((item) => (
+            <Card key={item.title} className="rounded-2xl shadow-sm">
+              <CardContent className="flex items-center justify-between p-6">
+                <div>
+                  <p className="text-sm text-slate-500">{item.title}</p>
+                  <p className="mt-2 text-2xl font-bold">{item.value}</p>
+                </div>
+                <item.icon className="h-9 w-9 text-slate-500" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="rounded-2xl shadow-sm">
+            <CardHeader>
+              <CardTitle>Budget Progress</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {budgetProgress.map((b) => (
+                <div key={b.id} className="space-y-2">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-medium">{b.category}</span>
+                    <span>{currency(b.spent)} / {currency(b.annual)}</span>
+                  </div>
+                  <Progress value={b.pct} />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          <Card className="rounded-2xl shadow-sm">
+            <CardHeader>
+              <CardTitle>Tax Tips & Bucket Guidance</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {taxRules.map((r) => (
+                <div key={r.category} className="rounded-xl border p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">{r.category}</span>
+                    <Badge variant="secondary">{r.codeRef}</Badge>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">{r.guidance}</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+
+        <Tabs defaultValue="expenses" className="space-y-4">
+          <TabsList className="grid w-full grid-cols-6 rounded-2xl">
+            <TabsTrigger value="expenses">Expenses</TabsTrigger>
+            <TabsTrigger value="receipts">Receipts</TabsTrigger>
+            <TabsTrigger value="claims">Medical Claims</TabsTrigger>
+            <TabsTrigger value="mileage">Mileage</TabsTrigger>
+            <TabsTrigger value="budget">Budget</TabsTrigger>
+            <TabsTrigger value="tax">Tax Summary</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="expenses">
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>Expense Tracker</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>EUR</TableHead>
+                      <TableHead>Rate</TableHead>
+                      <TableHead>USD</TableHead>
+                      <TableHead>Deductible</TableHead>
+                      <TableHead>Receipt</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredExpenses.map((e) => (
+                      <TableRow key={e.id}>
+                        <TableCell>{e.date}</TableCell>
+                        <TableCell>
+                          <div className="font-medium">{e.category}</div>
+                          <div className="text-xs text-slate-500">{e.subcategory}</div>
+                        </TableCell>
+                        <TableCell>{e.description}</TableCell>
+                        <TableCell>€{Number(e.amountEUR).toFixed(2)}</TableCell>
+                        <TableCell>{e.rate}</TableCell>
+                        <TableCell>{currency(usd(e.amountEUR, e.rate))}</TableCell>
+                        <TableCell><Badge variant={e.deductible ? "default" : "secondary"}>{e.deductible ? "Yes" : "No"}</Badge></TableCell>
+                        <TableCell><Badge variant={e.receipt ? "default" : "secondary"}>{e.receipt ? "Saved" : "Missing"}</Badge></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="receipts">
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>Receipt Center</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="rounded-2xl border-2 border-dashed p-8 text-center text-slate-500">
+                  Receipt upload area placeholder for drag-and-drop, mobile photo capture, PDF upload, and OCR extraction.
+                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Merchant</TableHead>
+                      <TableHead>EUR</TableHead>
+                      <TableHead>Matched Expense</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>File Type</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {receipts.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell>{r.date}</TableCell>
+                        <TableCell>{r.merchant}</TableCell>
+                        <TableCell>€{Number(r.amountEUR).toFixed(2)}</TableCell>
+                        <TableCell>{r.matchedExpense}</TableCell>
+                        <TableCell><Badge variant={r.status === "Matched" ? "default" : "secondary"}>{r.status}</Badge></TableCell>
+                        <TableCell>{r.fileType}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="claims">
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>Medical Claims Tracker</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date of Service</TableHead>
+                      <TableHead>Provider</TableHead>
+                      <TableHead>Insurance</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>Total USD</TableHead>
+                      <TableHead>Reimbursed</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {claims.map((c) => (
+                      <TableRow key={c.id}>
+                        <TableCell>{c.dos}</TableCell>
+                        <TableCell>{c.provider}</TableCell>
+                        <TableCell>{c.insurance}</TableCell>
+                        <TableCell>{c.description}</TableCell>
+                        <TableCell>{currency(usd(c.eur, c.rate))}</TableCell>
+                        <TableCell>{currency(c.reimbursed)}</TableCell>
+                        <TableCell><Badge>{c.status}</Badge></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="mileage">
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>Mileage Tracker</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>From</TableHead>
+                      <TableHead>To</TableHead>
+                      <TableHead>Purpose</TableHead>
+                      <TableHead>Miles</TableHead>
+                      <TableHead>Rate</TableHead>
+                      <TableHead>Deduction</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {mileage.map((m) => (
+                      <TableRow key={m.id}>
+                        <TableCell>{m.date}</TableCell>
+                        <TableCell>{m.from}</TableCell>
+                        <TableCell>{m.to}</TableCell>
+                        <TableCell>{m.purpose}</TableCell>
+                        <TableCell>{m.miles}</TableCell>
+                        <TableCell>{currency(m.rate)}</TableCell>
+                        <TableCell>{currency(Number(m.miles) * Number(m.rate))}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="budget">
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>Budget Buckets</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Category</TableHead>
+                      <TableHead>Monthly Budget</TableHead>
+                      <TableHead>Annual Budget</TableHead>
+                      <TableHead>Spent</TableHead>
+                      <TableHead>Remaining</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {budgetProgress.map((b) => (
+                      <TableRow key={b.id}>
+                        <TableCell>{b.category}</TableCell>
+                        <TableCell>{currency(b.monthly)}</TableCell>
+                        <TableCell>{currency(b.annual)}</TableCell>
+                        <TableCell>{currency(b.spent)}</TableCell>
+                        <TableCell>{currency(Math.max(0, b.annual - b.spent))}</TableCell>
+                        <TableCell><Badge variant={b.spent > b.annual ? "destructive" : "secondary"}>{b.spent > b.annual ? "Over" : "On Track"}</Badge></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="tax">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="rounded-2xl shadow-sm">
+                <CardHeader>
+                  <CardTitle>Potential Tax Summary</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {expenseTotals.map((row) => (
+                    <div key={row.name} className="flex items-center justify-between rounded-xl border p-3">
+                      <span className="font-medium">{row.name}</span>
+                      <span>{currency(row.value)}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+              <Card className="rounded-2xl shadow-sm">
+                <CardHeader>
+                  <CardTitle>Optimization Notes</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm text-slate-600">
+                  <p>Keep receipts for larger donations and any expense that may later support a deduction or reimbursement claim.</p>
+                  <p>Separate documented education expenses from estimates so tax prep stays clean.</p>
+                  <p>Track euro amounts and exchange rates on the actual date of service for medical and overseas expenses.</p>
+                  <p>Use medical claims status to avoid double-counting reimbursed expenses.</p>
+                  <p>Map each expense to a tax bucket and maintain a documentation status so year-end preparation becomes mostly review instead of reconstruction.</p>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  );
+}
